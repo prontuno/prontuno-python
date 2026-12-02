@@ -1,0 +1,80 @@
+name: Publish
+
+# Publishes to PyPI when a GitHub release is published. PyPI authenticates this workflow as a
+# trusted publisher (OIDC), so no PyPI token is stored, and the upload gets attestations.
+on:
+    release:
+        types: [published]
+
+permissions:
+    contents: read
+
+concurrency:
+    group: publish
+    cancel-in-progress: false
+
+jobs:
+    build:
+        name: Build and check
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+
+        steps:
+            - name: Check out repository
+              uses: actions/checkout@v6
+
+            - name: Set up uv
+              uses: astral-sh/setup-uv@v7
+              with:
+                  python-version: "3.14"
+
+            - name: Check the release tag matches the package version
+              env:
+                  TAG: ${{ github.event.release.tag_name }}
+              run: |
+                  VERSION="v$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' src/prontuno/_version.py)"
+                  if [ "$TAG" != "$VERSION" ]; then
+                      echo "Release tag $TAG doesn't match src/prontuno/_version.py version $VERSION." >&2
+                      exit 1
+                  fi
+
+            - name: Install dependencies
+              run: uv sync --locked
+
+            - name: Quality checks
+              run: |
+                  uv run ruff check .
+                  uv run ruff format --check .
+                  uv run mypy
+
+            - name: Test
+              run: uv run pytest
+
+            - name: Build
+              run: uv build
+
+            - name: Upload distributions
+              uses: actions/upload-artifact@v4
+              with:
+                  name: dist
+                  path: dist/
+                  if-no-files-found: error
+
+    publish:
+        name: Publish to PyPI
+        needs: build
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        environment: pypi
+        permissions:
+            id-token: write
+
+        steps:
+            - name: Download distributions
+              uses: actions/download-artifact@v4
+              with:
+                  name: dist
+                  path: dist/
+
+            - name: Publish
+              uses: pypa/gh-action-pypi-publish@release/v1

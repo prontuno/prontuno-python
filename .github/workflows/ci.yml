@@ -1,0 +1,83 @@
+name: CI
+
+on:
+    push:
+    pull_request:
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: ci-${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    quality:
+        name: Lint and type-check
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+
+        steps:
+            - name: Check out repository
+              uses: actions/checkout@v6
+
+            - name: Set up uv
+              uses: astral-sh/setup-uv@v7
+              with:
+                  python-version: "3.14"
+
+            - name: Install dependencies
+              run: uv sync --locked
+
+            - name: Lint
+              run: uv run ruff check .
+
+            - name: Check formatting
+              run: uv run ruff format --check .
+
+            - name: Type-check
+              run: uv run mypy
+
+    test:
+        name: Python ${{ matrix.python-version }} (${{ matrix.os }})
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 10
+        strategy:
+            fail-fast: false
+            matrix:
+                os: [ubuntu-latest, windows-latest]
+                python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+
+        steps:
+            - name: Check out repository
+              uses: actions/checkout@v6
+
+            - name: Set up uv
+              uses: astral-sh/setup-uv@v7
+              with:
+                  python-version: ${{ matrix.python-version }}
+
+            - name: Install dependencies
+              run: uv sync --locked
+
+            - name: Test
+              run: uv run pytest --cov --cov-report=term-missing
+
+    package:
+        name: Build package
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+
+        steps:
+            - name: Check out repository
+              uses: actions/checkout@v6
+
+            - name: Set up uv
+              uses: astral-sh/setup-uv@v7
+
+            - name: Build sdist and wheel
+              run: uv build
+
+            - name: Install the wheel and import it
+              run: uv run --isolated --no-project --with dist/*.whl python -c "import prontuno; print(prontuno.__version__)"
