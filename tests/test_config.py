@@ -289,9 +289,9 @@ class TestUserAgent:
     @pytest.mark.parametrize(
         ("app_info", "expected"),
         [
-            (None, "prontuno-python/0.1.0"),
-            ("  ", "prontuno-python/0.1.0"),
-            (" my-app/1.2.0 ", "prontuno-python/0.1.0 my-app/1.2.0"),
+            (None, "prontuno-python/0.2.0"),
+            ("  ", "prontuno-python/0.2.0"),
+            (" my-app/1.2.0 ", "prontuno-python/0.2.0 my-app/1.2.0"),
         ],
     )
     def test_adds_app_info_after_the_sdk_user_agent(
