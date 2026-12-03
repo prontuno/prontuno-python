@@ -1,6 +1,6 @@
 # Prontuno Python SDK
 
-Typed Python client for the [Prontuno API](https://prontuno.com/api-reference/general/introduction/). It supports email delivery, sending domains, suppressions, webhook endpoints, API keys, SMTP credentials, usage, cursor pagination, and signed webhook events, with both a sync and an async client.
+Typed Python client for the [Prontuno API](https://prontuno.com/api-reference/general/introduction/). It supports email delivery, sending domains, suppressions, webhook endpoints, API keys, SMTP credentials, usage, cursor pagination, and signed webhook events, with both a sync and an async client. It also includes a [Django email backend](#django-email-backend).
 
 ## Installation
 
@@ -447,9 +447,102 @@ Webhook requests include these useful headers:
 - `Prontuno-Delivery-Attempt`
 - `Idempotency-Key` (the event ID)
 
+### Django
+
+```python
+import os
+
+from django.http import HttpResponse, HttpResponseBadRequest
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_POST
+
+from prontuno import WebhookPayloadError, WebhookSignatureVerificationError, construct_webhook_event
+
+webhook_secret = os.environ["PRONTUNO_WEBHOOK_SIGNING_SECRET"].strip()
+
+
+@csrf_exempt
+@require_POST
+def prontuno_webhook(request):
+    try:
+        event = construct_webhook_event(
+            request.body,  # the raw body
+            request.headers.get("Prontuno-Signature"),
+            webhook_secret,
+        )
+    except (WebhookSignatureVerificationError, WebhookPayloadError):
+        return HttpResponseBadRequest("Invalid webhook")
+
+    if event["type"] == "email.bounced":
+        print(event["data"]["reason"], event["data"]["bounce"]["type"])
+
+    return HttpResponse(status=204)
+```
+
 See [Event types](#event-types) for every event and when it's sent.
 
 Respond with any `2xx` status after processing. Use the event ID to make your handler idempotent because deliveries can be retried.
+
+## Django email backend
+
+The package includes a Django email backend, so `send_mail()`, `EmailMessage.send()`, password reset emails, and anything else built on Django's email API send through Prontuno. Install the `django` extra:
+
+```bash
+pip install "prontuno[django]"
+```
+
+On Django 6.1 or newer, add a mailer:
+
+```python
+# settings.py
+MAILERS = {
+    "default": {
+        "BACKEND": "prontuno.django.EmailBackend",
+        "OPTIONS": {"api_key": os.environ["PRONTUNO_SENDING_KEY"]},
+    },
+}
+DEFAULT_FROM_EMAIL = "Acme <hello@mg.example.com>"
+```
+
+On Django 4.2 to 6.0, set the backend and key instead:
+
+```python
+# settings.py
+EMAIL_BACKEND = "prontuno.django.EmailBackend"
+PRONTUNO_API_KEY = os.environ["PRONTUNO_SENDING_KEY"]
+DEFAULT_FROM_EMAIL = "Acme <hello@mg.example.com>"
+```
+
+Then send email the usual Django way:
+
+```python
+from django.core.mail import EmailMultiAlternatives
+
+message = EmailMultiAlternatives(
+    subject="Your report",
+    body="The report is attached.",
+    to=["ada@example.com"],
+    reply_to=["support@example.com"],
+    headers={"X-Entity-Ref-ID": "order-1234"},
+)
+message.attach_alternative("<p>The report is attached.</p>", "text/html")
+message.attach_file("report.pdf")
+message.send()
+
+print(message.prontuno_response["emails"])  # the API's response, with each email's ID
+```
+
+Use a sending key bound to the domain in `DEFAULT_FROM_EMAIL`. The backend takes these options, as `OPTIONS` on Django 6.1 or newer or as `get_connection()` arguments on earlier versions. Each falls back to the setting in brackets:
+
+| Option          | Setting                | Description                                                                  |
+| --------------- | ---------------------- | ---------------------------------------------------------------------------- |
+| `api_key`       | `PRONTUNO_API_KEY`     | Sending key. Required.                                                       |
+| `base_url`      | `PRONTUNO_BASE_URL`    | API endpoint. Falls back to the `PRONTUNO_BASE_URL` environment variable.    |
+| `timeout`       | `PRONTUNO_TIMEOUT`     | Seconds allowed for each attempt (default 30).                               |
+| `max_retries`   | `PRONTUNO_MAX_RETRIES` | Retries for transient failures (default 2).                                  |
+| `fail_silently` |                        | Return instead of raising when a send fails.                                 |
+
+Each message is sent in its own request with a fresh idempotency key, so a timeout or `5xx` is retried without sending the email twice. Attachments, inline images with a `Content-ID`, `cc`, `bcc`, and custom headers are supported. A message Prontuno can't send raises `prontuno.django.UnsupportedMessageError` before any request is made, even with `fail_silently`: one with only `cc` or `bcc` recipients, more than one reply-to address, or an alternative body other than `text/html`.
 
 ## Async usage
 

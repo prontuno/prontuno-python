@@ -17,3 +17,13 @@ def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     monkeypatch.setattr(http_module, "_async_sleep", async_sleep)
     monkeypatch.delenv("PRONTUNO_BASE_URL", raising=False)
     return delays
+
+
+def pytest_configure() -> None:
+    """Configures a minimal Django for the email backend tests."""
+    import django
+    from django.conf import settings
+
+    if not settings.configured:
+        settings.configure(DEFAULT_FROM_EMAIL="Acme <hello@mg.example.com>")
+        django.setup()
