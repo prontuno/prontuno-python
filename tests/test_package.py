@@ -42,7 +42,7 @@ def test_error_hierarchy() -> None:
 
 
 def test_version_matches_the_user_agent() -> None:
-    assert prontuno.__version__ == "0.1.0"
+    assert prontuno.__version__ == "0.2.0"
 
 
 def test_ships_type_information() -> None:
